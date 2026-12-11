@@ -364,6 +364,13 @@ resource "kaleido_platform_connector_stream_factory" "block_events" {
   name        = "blockEvents"
   version     = local.stream_factory_version["blockEvents"]
   depends_on  = [kaleido_platform_connector_config_type.this]
+
+  lifecycle {
+    precondition {
+      condition     = !(lookup(var.stream_factory_versions, "blockEvents", null) == "latest" && data.kaleido_platform_connector_template_versions.stream_factory["blockEvents"].latest == null)
+      error_message = "stream_factory_versions sets blockEvents to \"latest\", but this connector runtime does not record stream factory versions. Upgrade the environment, or remove blockEvents from stream_factory_versions."
+    }
+  }
 }
 
 resource "kaleido_platform_connector_stream_factory" "transaction_events" {
@@ -372,6 +379,13 @@ resource "kaleido_platform_connector_stream_factory" "transaction_events" {
   name        = "transactionEvents"
   version     = local.stream_factory_version["transactionEvents"]
   depends_on  = [kaleido_platform_connector_config_type.this]
+
+  lifecycle {
+    precondition {
+      condition     = !(lookup(var.stream_factory_versions, "transactionEvents", null) == "latest" && data.kaleido_platform_connector_template_versions.stream_factory["transactionEvents"].latest == null)
+      error_message = "stream_factory_versions sets transactionEvents to \"latest\", but this connector runtime does not record stream factory versions. Upgrade the environment, or remove transactionEvents from stream_factory_versions."
+    }
+  }
 }
 
 # ─── Standard API ─────────────────────────────────────────────────────────────
