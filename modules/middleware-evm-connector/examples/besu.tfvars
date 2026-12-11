@@ -1,8 +1,8 @@
 # Besu — private EVM network, immediate finality, fixed zero-fee gas pricing.
 # Derived from <upstream>/evm/ecosystems/besu.yaml.
 
-ecosystem = { name = "besu", displayName = "Besu" }
-network   = { name = "besu-private", displayName = "Besu Private", chainId = "REPLACE_ME" }
+ecosystem              = { name = "besu", displayName = "Besu" }
+network                = { name = "besu-private", displayName = "Besu Private", chainId = "REPLACE_ME" }
 evm_gateway_service_id = "s:REPLACE_ME"
 
 confirmations = { count = 0 }

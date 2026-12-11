@@ -334,9 +334,9 @@ variable "transaction_events" {
       topic2          = optional(list(string))
       topic3          = optional(list(string))
     })))
-    omitSolidityDef = optional(bool)
-    outputFormat    = optional(string)
-    pollTimeout     = optional(string)
+    omitSolidityDef       = optional(bool)
+    outputFormat          = optional(string)
+    pollTimeout           = optional(string)
     requiredConfirmations = optional(number)
     traceFilters = optional(list(object({
       addresses   = optional(list(string))

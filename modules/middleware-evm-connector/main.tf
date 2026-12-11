@@ -26,15 +26,15 @@ resource "kaleido_platform_service" "this" {
 
   config_json = jsonencode(merge(
     { keyManager = { id = var.key_manager_service_id } },
-    var.ecosystem              != null ? { ecosystem  = var.ecosystem  } : {},
-    var.network                != null ? { network    = var.network    } : {},
+    var.ecosystem != null ? { ecosystem = var.ecosystem } : {},
+    var.network != null ? { network = var.network } : {},
     var.evm_gateway_service_id != null ? { evmGateway = { id = var.evm_gateway_service_id } } : {},
-    var.jsonrpc_url            != null ? { url        = var.jsonrpc_url } : {},
+    var.jsonrpc_url != null ? { url = var.jsonrpc_url } : {},
     # The upstream evm-connector-service-config schema rejects inlined
     # username/password under `auth`; basic-auth credentials must be supplied
     # via a credSet on the service. Reference the credSet by name here, and
     # the actual values are set in `cred_sets` below.
-    var.jsonrpc_auth           != null ? { auth       = { credSetRef = "rpc_auth" } } : {},
+    var.jsonrpc_auth != null ? { auth = { credSetRef = "rpc_auth" } } : {},
   ))
 
   cred_sets = var.jsonrpc_auth != null ? {
