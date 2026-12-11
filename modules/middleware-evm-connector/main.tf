@@ -219,7 +219,7 @@ data "kaleido_platform_connector_template_versions" "flow" {
   for_each    = toset(local.connector_flows)
   environment = var.environment_id
   service     = kaleido_platform_service.this.id
-  kind        = "connector_flow"
+  type        = "connector_flow"
   name        = each.key
 }
 
