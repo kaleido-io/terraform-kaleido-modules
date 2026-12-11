@@ -28,6 +28,7 @@ variables.
 | `ecosystem` | `null` | Ecosystem metadata (e.g. `{ name = "ethereum", displayName = "Ethereum" }`) |
 | `network` | `null` | Network metadata (e.g. `{ name = "ethereum-mainnet", chainId = "1" }`) |
 | `flow_versions` | `{}` | Template version per connector flow: a version to pin, `"latest"` to track, or omit to hold (see [Connector flow versions](#connector-flow-versions)) |
+| `stream_factory_versions` | `{}` | Template version per stream factory: `"latest"` to track, or omit to hold (see [Stream factory versions](#stream-factory-versions)) |
 | `track_chain_defaults` | `false` | Follow the platform catalog's chain defaults as they change, rather than holding them from the first deploy (see [Chain defaults](#chain-defaults)) |
 | `confirmations` | `null` | `evm.confirmations` — confirmation count, resubmission policy, and receipt serialization |
 | `gas_estimation` | `{}` | `evm.gasEstimation` profiles by name (see [Config profiles](#config-profiles)) — gas estimate scale factor |
@@ -183,6 +184,31 @@ is set fails at plan time.
 The `evm` and `utilities` standard APIs, and the config types, are deployed at the connector's latest
 version and are not upgraded by this module.
 
+## Stream factory versions
+
+The `blockEvents` and `transactionEvents` stream factories also run a version of the connector's
+template. A stream factory can only move to the newest version the connector service stores, so there
+are two strategies, set per factory.
+
+**Held (the default).** Leave the factory out. It is deployed at the latest version and then stays
+there.
+
+**Latest.** Set `"latest"`. The factory is upgraded whenever the connector service stores a newer
+version, and each upgrade appears in the plan before it is applied.
+
+```hcl
+  stream_factory_versions = {
+    blockEvents = "latest"
+  }
+```
+
+The `newBlocks` stream follows its factory: when `blockEvents` is upgraded, by this module or outside
+Terraform, the stream is rebuilt on the new version in place, keeping its ID and its position in the
+chain. The `stream_factory_versions` output shows the version each factory is deployed at.
+
+Stream factory versions need a connector runtime that records them. On an older runtime the versions
+are null, and setting `stream_factory_versions` fails at plan time.
+
 ## Usage
 
 ```hcl
@@ -232,6 +258,7 @@ Drop-in `*.tfvars` files under `examples/`:
 | `standard_api_id` | ID of the deployed EVM standard API |
 | `utilities_api_id` | ID of the deployed EVM `utilities` standard API; `null` unless `deploy_utilities_api` is set |
 | `stream_factories` | Map of deployed stream factory IDs (`block_events`, `transaction_events`) |
+| `stream_factory_versions` | Map of stream factory name to the template version it is deployed at; `null` on a runtime that does not record them |
 | `config_profiles` | Map of config profile name to ID |
 | `config_profile_values` | Map of config profile name to its deployed JSON value |
 | `chain_defaults` | Map of config-type name to the catalog's default value (JSON) in use: held, or current when `track_chain_defaults` is set |

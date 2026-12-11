@@ -290,10 +290,30 @@ resource "kaleido_platform_connector_flow" "query" {
 
 # ─── Stream factories ─────────────────────────────────────────────────────────
 
+# The template versions the connector service stores for each stream factory set to "latest". Read
+# only for those: the route needs a connector runtime that records stream factory versions.
+data "kaleido_platform_connector_template_versions" "stream_factory" {
+  for_each    = var.stream_factory_versions
+  environment = var.environment_id
+  service     = kaleido_platform_service.this.id
+  type        = "stream_factory"
+  name        = each.key
+}
+
+locals {
+  stream_factories = ["blockEvents", "transactionEvents"]
+  # Each stream factory's version: the latest stored, or null - held at its deployed version by the
+  # provider, which deploys the latest version when the factory is first created.
+  stream_factory_version = {
+    for f in local.stream_factories : f => try(data.kaleido_platform_connector_template_versions.stream_factory[f].latest, null)
+  }
+}
+
 resource "kaleido_platform_connector_stream_factory" "block_events" {
   environment = var.environment_id
   service     = kaleido_platform_service.this.id
   name        = "blockEvents"
+  version     = local.stream_factory_version["blockEvents"]
   depends_on  = [kaleido_platform_connector_config_type.this]
 }
 
@@ -301,6 +321,7 @@ resource "kaleido_platform_connector_stream_factory" "transaction_events" {
   environment = var.environment_id
   service     = kaleido_platform_service.this.id
   name        = "transactionEvents"
+  version     = local.stream_factory_version["transactionEvents"]
   depends_on  = [kaleido_platform_connector_config_type.this]
 }
 
@@ -335,4 +356,7 @@ resource "kaleido_platform_connector_standard_stream" "new_blocks" {
   service                   = kaleido_platform_service.this.id
   name                      = "newBlocks"
   config_profile_name_or_id = kaleido_platform_connector_config_profile.this["evm.blockEventsConfig"].id
+  # Rebuilt in place, keeping its position in the chain, whenever its stream factory is upgraded. The
+  # reference also creates the factory before the stream, which is deployed from it.
+  stream_factory_version = kaleido_platform_connector_stream_factory.block_events.version
 }

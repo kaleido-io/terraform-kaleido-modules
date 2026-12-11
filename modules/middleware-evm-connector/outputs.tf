@@ -74,6 +74,14 @@ output "stream_factories" {
   description = "IDs of the deployed connector stream factories."
 }
 
+output "stream_factory_versions" {
+  value = {
+    blockEvents       = kaleido_platform_connector_stream_factory.block_events.version
+    transactionEvents = kaleido_platform_connector_stream_factory.transaction_events.version
+  }
+  description = "Map of stream factory name to the template version it is deployed at; null on a connector runtime that does not record stream factory versions."
+}
+
 # Duplicate profile names are skipped here so that the submission flow's precondition, which names
 # them, is the error reported rather than a duplicate key.
 output "config_profiles" {

@@ -52,6 +52,20 @@ variable "flow_versions" {
   }
 }
 
+variable "stream_factory_versions" {
+  type        = map(string)
+  default     = {}
+  description = "Template version of each stream factory, keyed by stream factory name (blockEvents, transactionEvents). \"latest\" upgrades the factory whenever the connector service stores a newer version, and the newBlocks stream is rebuilt on it in place. A factory left out is deployed at the latest version and then held there. Stream factories only move to the latest version, so \"latest\" is the only value. Needs a connector runtime that records stream factory versions."
+  validation {
+    condition     = alltrue([for f in keys(var.stream_factory_versions) : contains(local.stream_factories, f)])
+    error_message = "stream_factory_versions keys must be stream factory names: ${join(", ", local.stream_factories)}."
+  }
+  validation {
+    condition     = alltrue([for v in values(var.stream_factory_versions) : v == "latest"])
+    error_message = "Each stream_factory_versions value must be \"latest\": stream factories can only be deployed or upgraded to the newest version the connector service stores."
+  }
+}
+
 variable "deploy_utilities_api" {
   type        = bool
   default     = false
