@@ -191,7 +191,8 @@ template. A stream factory can only move to the newest version the connector ser
 are two strategies, set per factory.
 
 **Held (the default).** Leave the factory out. It is deployed at the latest version and then stays
-there.
+there. When a newer version is available the plan shows a warning from the
+`stream_factory_versions_current` check.
 
 **Latest.** Set `"latest"`. The factory is upgraded whenever the connector service stores a newer
 version, and each upgrade appears in the plan before it is applied.
@@ -207,7 +208,7 @@ Terraform, the stream is rebuilt on the new version in place, keeping its ID and
 chain. The `stream_factory_versions` output shows the version each factory is deployed at.
 
 Stream factory versions need a connector runtime that records them. On an older runtime the versions
-are null, and setting `stream_factory_versions` fails at plan time.
+are null and the check stays quiet, and setting `stream_factory_versions` fails at plan time.
 
 ## Usage
 

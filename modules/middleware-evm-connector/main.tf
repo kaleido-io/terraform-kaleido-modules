@@ -290,10 +290,11 @@ resource "kaleido_platform_connector_flow" "query" {
 
 # ─── Stream factories ─────────────────────────────────────────────────────────
 
-# The template versions the connector service stores for each stream factory set to "latest". Read
-# only for those: the route needs a connector runtime that records stream factory versions.
+# The template versions the connector service stores for each stream factory, for "latest" and for
+# the check below. On a connector runtime that does not version stream factories there are none, and
+# latest is null.
 data "kaleido_platform_connector_template_versions" "stream_factory" {
-  for_each    = var.stream_factory_versions
+  for_each    = toset(local.stream_factories)
   environment = var.environment_id
   service     = kaleido_platform_service.this.id
   type        = "stream_factory"
@@ -305,7 +306,28 @@ locals {
   # Each stream factory's version: the latest stored, or null - held at its deployed version by the
   # provider, which deploys the latest version when the factory is first created.
   stream_factory_version = {
-    for f in local.stream_factories : f => try(data.kaleido_platform_connector_template_versions.stream_factory[f].latest, null)
+    for f, d in data.kaleido_platform_connector_template_versions.stream_factory : f => (
+      lookup(var.stream_factory_versions, f, null) == "latest" ? d.latest : null
+    )
+  }
+
+  stream_factory_deployed_version = {
+    blockEvents       = kaleido_platform_connector_stream_factory.block_events.version
+    transactionEvents = kaleido_platform_connector_stream_factory.transaction_events.version
+  }
+
+  # Held stream factories the connector service now stores a newer version of. A runtime that does not
+  # version stream factories has no latest version, so nothing to report.
+  held_stream_factory_upgrades = {
+    for f, d in data.kaleido_platform_connector_template_versions.stream_factory : f => d.latest
+    if !contains(keys(var.stream_factory_versions), f) && d.latest != null && local.stream_factory_deployed_version[f] != d.latest
+  }
+}
+
+check "stream_factory_versions_current" {
+  assert {
+    condition     = length(local.held_stream_factory_upgrades) == 0
+    error_message = "Newer stream factory versions are available: ${join(", ", [for f, v in local.held_stream_factory_upgrades : "${f} ${coalesce(local.stream_factory_deployed_version[f], "unversioned")} -> ${v}"])}. Held stream factories stay at their deployed version. To upgrade, set stream_factory_versions, e.g. { ${join(", ", [for f, v in local.held_stream_factory_upgrades : "${f} = \"latest\""])} }."
   }
 }
 
