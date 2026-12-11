@@ -150,6 +150,8 @@ resource "kaleido_platform_connector_config_type" "this" {
   name        = each.key
   # The latest stored, or null - held at its deployed version by the provider.
   version = lookup(var.config_type_versions, each.key, null) == "latest" ? data.kaleido_platform_connector_template_versions.config_type[each.key].latest : null
+  # Nothing is deployed if a version is asked for that this runtime cannot give.
+  depends_on = [terraform_data.template_versions_supported]
 }
 
 locals {
@@ -273,7 +275,7 @@ locals {
   # Held flows the connector service now stores a newer version of.
   held_flow_upgrades = {
     for f, d in data.kaleido_platform_connector_template_versions.flow : f => d.latest
-    if !contains(keys(var.flow_versions), f) && local.flow_deployed_version[f] != d.latest
+    if !contains(keys(var.flow_versions), f) && d.latest != null && local.flow_deployed_version[f] != d.latest
   }
 }
 
@@ -281,6 +283,26 @@ check "flow_versions_current" {
   assert {
     condition     = length(local.held_flow_upgrades) == 0
     error_message = "Newer connector flow versions are available: ${join(", ", [for f, v in local.held_flow_upgrades : "${f} ${local.flow_deployed_version[f]} -> ${v}"])}. Held flows stay at their deployed version. To upgrade, set flow_versions, e.g. { ${join(", ", [for f, v in local.held_flow_upgrades : "${f} = \"${v}\""])} } to pin, or \"latest\" to track."
+  }
+}
+
+# A connector runtime from before template versions lists none, so nothing reports a latest
+# version. Asking for a version there is refused, rather than ignored.
+locals {
+  version_requests = merge(
+    { for f, v in var.flow_versions : "flow_versions.${f}" => try(data.kaleido_platform_connector_template_versions.flow[f].latest, null) },
+    { for a, v in var.standard_api_versions : "standard_api_versions.${a}" => try(data.kaleido_platform_connector_template_versions.standard_api[a].latest, null) },
+    { for t, v in var.config_type_versions : "config_type_versions[\"${t}\"]" => try(data.kaleido_platform_connector_template_versions.config_type[t].latest, null) },
+  )
+  unversioned_requests = sort([for k, latest in local.version_requests : k if latest == null])
+}
+
+resource "terraform_data" "template_versions_supported" {
+  lifecycle {
+    precondition {
+      condition     = length(local.unversioned_requests) == 0
+      error_message = "This connector runtime does not support template versions, so these cannot be set: ${join(", ", local.unversioned_requests)}. Upgrade the environment, or remove them."
+    }
   }
 }
 
@@ -420,7 +442,7 @@ locals {
   # Held standard APIs the connector service now stores a newer version of.
   held_standard_api_upgrades = {
     for a, d in data.kaleido_platform_connector_template_versions.standard_api : a => d.latest
-    if !contains(keys(var.standard_api_versions), a) && local.standard_api_deployed_version[a] != d.latest
+    if !contains(keys(var.standard_api_versions), a) && d.latest != null && local.standard_api_deployed_version[a] != d.latest
   }
 }
 
