@@ -28,6 +28,8 @@ variables.
 | `ecosystem` | `null` | Ecosystem metadata (e.g. `{ name = "ethereum", displayName = "Ethereum" }`) |
 | `network` | `null` | Network metadata (e.g. `{ name = "ethereum-mainnet", chainId = "1" }`) |
 | `flow_versions` | `{}` | Template version per connector flow: a version to pin, `"latest"` to track, or omit to hold (see [Connector flow versions](#connector-flow-versions)) |
+| `config_type_versions` | `{}` | Template version per config type: `"latest"` to track, or omit to hold (see [Config type and standard API versions](#config-type-and-standard-api-versions)) |
+| `standard_api_versions` | `{}` | Template version per standard API: a version to pin, `"latest"` to track, or omit to hold (see [Config type and standard API versions](#config-type-and-standard-api-versions)) |
 | `stream_factory_versions` | `{}` | Template version per stream factory: `"latest"` to track, or omit to hold (see [Stream factory versions](#stream-factory-versions)) |
 | `track_chain_defaults` | `false` | Follow the platform catalog's chain defaults as they change, rather than holding them from the first deploy (see [Chain defaults](#chain-defaults)) |
 | `confirmations` | `null` | `evm.confirmations` — confirmation count, resubmission policy, and receipt serialization |
@@ -181,8 +183,30 @@ available.
 `prioritization` needs `submission` at 2026.09.0 or later: pinning it earlier while `prioritization`
 is set fails at plan time.
 
-The `evm` and `utilities` standard APIs, and the config types, are deployed at the connector's latest
-version and are not upgraded by this module.
+## Config type and standard API versions
+
+Config types and the `evm` and `utilities` standard APIs are versioned the same way, and held by
+default: each is deployed at the latest version and then stays there, and the plan warns when a newer
+version is available.
+
+`standard_api_versions` works like `flow_versions`: pin a version, or set `"latest"` to track. A newer
+standard API can need newer connector flows, so move the flows forward first.
+
+`config_type_versions` only takes `"latest"`: a config type can only be upgraded to the newest version
+the connector service stores. The upgrade keeps the config type's profiles, and the connector refuses
+it if an existing profile doesn't fit the new schema; change the profile and apply again. Config types
+are upgraded before the connector flows that use them.
+
+```hcl
+  config_type_versions = {
+    "evm.gasPricing" = "latest"
+  }
+  standard_api_versions = {
+    evm = "latest"
+  }
+```
+
+The `config_type_versions` and `standard_api_versions` outputs show the version each is deployed at.
 
 ## Stream factory versions
 
@@ -254,6 +278,8 @@ Drop-in `*.tfvars` files under `examples/`:
 | `query_flow_id` | ID of the deployed query connector flow |
 | `flow_ids` | Map of connector flow name to deployed flow ID (`submission`, `query`) |
 | `flow_versions` | Map of connector flow name to the template version it is deployed at |
+| `config_type_versions` | Map of config type name to the template version it is deployed at |
+| `standard_api_versions` | Map of standard API name to the template version it is deployed at |
 | `latest_flow_versions` | Map of connector flow name to the newest template version the connector stores |
 | `standard_api_name` | Name of the deployed EVM standard API |
 | `standard_api_id` | ID of the deployed EVM standard API |

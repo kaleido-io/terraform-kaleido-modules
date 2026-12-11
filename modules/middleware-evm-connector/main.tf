@@ -133,11 +133,38 @@ locals {
   }
 }
 
+# The template versions the connector service stores for each config type, for "latest" and for the
+# check below.
+data "kaleido_platform_connector_template_versions" "config_type" {
+  for_each    = local.config_types
+  environment = var.environment_id
+  service     = kaleido_platform_service.this.id
+  type        = "config_type"
+  name        = each.key
+}
+
 resource "kaleido_platform_connector_config_type" "this" {
   for_each    = local.config_types
   environment = var.environment_id
   service     = kaleido_platform_service.this.id
   name        = each.key
+  # The latest stored, or null - held at its deployed version by the provider.
+  version = lookup(var.config_type_versions, each.key, null) == "latest" ? data.kaleido_platform_connector_template_versions.config_type[each.key].latest : null
+}
+
+locals {
+  # Held config types the connector service now stores a newer version of.
+  held_config_type_upgrades = {
+    for t, d in data.kaleido_platform_connector_template_versions.config_type : t => d.latest
+    if !contains(keys(var.config_type_versions), t) && d.latest != null && kaleido_platform_connector_config_type.this[t].version != d.latest
+  }
+}
+
+check "config_type_versions_current" {
+  assert {
+    condition     = length(local.held_config_type_upgrades) == 0
+    error_message = "Newer config type versions are available: ${join(", ", [for t, v in local.held_config_type_upgrades : "${t} ${kaleido_platform_connector_config_type.this[t].version} -> ${v}"])}. Held config types stay at their deployed version. To upgrade, set config_type_versions, e.g. { ${join(", ", [for t, v in local.held_config_type_upgrades : "\"${t}\" = \"latest\""])} }."
+  }
 }
 
 # ─── Chain defaults (platform catalog) ─────────────────────────────────────────
@@ -349,10 +376,52 @@ resource "kaleido_platform_connector_stream_factory" "transaction_events" {
 
 # ─── Standard API ─────────────────────────────────────────────────────────────
 
+locals {
+  standard_apis = ["evm", "utilities"]
+  # The standard APIs the module deploys.
+  deployed_standard_apis = var.deploy_utilities_api ? local.standard_apis : ["evm"]
+}
+
+# The template versions the connector service stores for each standard API the module deploys.
+data "kaleido_platform_connector_template_versions" "standard_api" {
+  for_each    = toset(local.deployed_standard_apis)
+  environment = var.environment_id
+  service     = kaleido_platform_service.this.id
+  type        = "standard_api"
+  name        = each.key
+}
+
+locals {
+  # Each standard API's version: pinned, the latest stored ("latest"), or null - held at its deployed
+  # version by the provider.
+  standard_api_version = {
+    for a, d in data.kaleido_platform_connector_template_versions.standard_api : a => (
+      lookup(var.standard_api_versions, a, null) == "latest" ? d.latest : lookup(var.standard_api_versions, a, null)
+    )
+  }
+  standard_api_deployed_version = merge(
+    { evm = kaleido_platform_connector_standard_api.evm.version },
+    var.deploy_utilities_api ? { utilities = kaleido_platform_connector_standard_api.utilities[0].version } : {},
+  )
+  # Held standard APIs the connector service now stores a newer version of.
+  held_standard_api_upgrades = {
+    for a, d in data.kaleido_platform_connector_template_versions.standard_api : a => d.latest
+    if !contains(keys(var.standard_api_versions), a) && local.standard_api_deployed_version[a] != d.latest
+  }
+}
+
+check "standard_api_versions_current" {
+  assert {
+    condition     = length(local.held_standard_api_upgrades) == 0
+    error_message = "Newer standard API versions are available: ${join(", ", [for a, v in local.held_standard_api_upgrades : "${a} ${local.standard_api_deployed_version[a]} -> ${v}"])}. Held standard APIs stay at their deployed version. To upgrade, set standard_api_versions, e.g. { ${join(", ", [for a, v in local.held_standard_api_upgrades : "${a} = \"${v}\""])} } to pin, or \"latest\" to track."
+  }
+}
+
 resource "kaleido_platform_connector_standard_api" "evm" {
   environment = var.environment_id
   service     = kaleido_platform_service.this.id
   name        = "evm"
+  version     = local.standard_api_version["evm"]
   # Keys are connector-flow TYPES (as declared by the upstream evm standard-api
   # template's subflowBindingTypes values), not binding names. The template's
   # `resolve` and `submit` bindings both require a flow of type `submission`.
@@ -367,6 +436,7 @@ resource "kaleido_platform_connector_standard_api" "utilities" {
   environment = var.environment_id
   service     = kaleido_platform_service.this.id
   name        = "utilities"
+  version     = local.standard_api_version["utilities"]
   # Synchronous operations only, so it binds no connector flows.
   flow_type_bindings = {}
 }

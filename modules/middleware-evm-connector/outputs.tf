@@ -46,6 +46,14 @@ output "flow_versions" {
   description = "Map of connector flow name to the template version it is deployed at."
 }
 
+output "config_type_versions" {
+  value       = { for t, c in kaleido_platform_connector_config_type.this : t => c.version }
+  description = "Map of config type name to the template version it is deployed at."
+}
+output "standard_api_versions" {
+  value       = local.standard_api_deployed_version
+  description = "Map of standard API name to the template version it is deployed at."
+}
 output "latest_flow_versions" {
   value       = { for f, d in data.kaleido_platform_connector_template_versions.flow : f => d.latest }
   description = "Map of connector flow name to the newest template version the connector service stores."

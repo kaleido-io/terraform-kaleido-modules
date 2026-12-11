@@ -52,6 +52,34 @@ variable "flow_versions" {
   }
 }
 
+variable "config_type_versions" {
+  type        = map(string)
+  default     = {}
+  description = "Template version of each config type, keyed by config type name (e.g. evm.gasPricing). \"latest\" upgrades the config type whenever the connector service stores a newer version, keeping its config profiles. A config type left out is deployed at the latest version and then held there. Config types only move to the latest version, so \"latest\" is the only value."
+  validation {
+    condition     = alltrue([for t in keys(var.config_type_versions) : contains(local.config_types, t)])
+    error_message = "config_type_versions keys must be config types the module deploys: ${join(", ", sort(local.config_types))}."
+  }
+  validation {
+    condition     = alltrue([for v in values(var.config_type_versions) : v == "latest"])
+    error_message = "Each config_type_versions value must be \"latest\": config types can only be upgraded to the newest version the connector service stores."
+  }
+}
+
+variable "standard_api_versions" {
+  type        = map(string)
+  default     = {}
+  description = "Template version of each standard API, keyed by standard API name (evm, utilities). A version (e.g. \"2026.09.0\") pins the API there; \"latest\" upgrades it whenever the connector service stores a newer version. An API left out is deployed at the latest version and then held there. Versions only move forward. Move the connector flows forward first: a newer standard API can need newer flows."
+  validation {
+    condition     = alltrue([for a in keys(var.standard_api_versions) : contains(local.standard_apis, a)])
+    error_message = "standard_api_versions keys must be standard API names: ${join(", ", local.standard_apis)}."
+  }
+  validation {
+    condition     = alltrue([for v in values(var.standard_api_versions) : v == "latest" || can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", v))])
+    error_message = "Each standard_api_versions value must be \"latest\" or a version such as \"2026.09.0\"."
+  }
+}
+
 variable "stream_factory_versions" {
   type        = map(string)
   default     = {}
