@@ -180,11 +180,16 @@ data "kaleido_platform_catalog_web3ecosystem_defaults" "chain" {
 }
 
 # The chain defaults as they were when first applied, one per config type, so a change to the catalog
-# never silently changes a deployed connector. A new ecosystem or network takes a fresh copy, and a
-# config type the catalog adds later is picked up when it first appears.
+# never silently changes a deployed connector. A new ecosystem or network takes a fresh copy.
+#
+# One per config type the module deploys, not per entry the catalog returns: a caller's depends_on
+# defers the catalog read until apply, and the set of instances has to be known when the plan is made.
+# A config type the catalog had no default for holds null, and takes the catalog's current default
+# instead (below) - so a default the catalog adds later is picked up, and shows in the plan as a
+# change to that profile.
 resource "terraform_data" "chain_default" {
-  for_each         = var.track_chain_defaults ? {} : local.catalog_profile_values
-  input            = each.value
+  for_each         = var.track_chain_defaults || var.ecosystem == null ? toset([]) : local.config_types
+  input            = lookup(local.catalog_profile_values, each.key, null)
   triggers_replace = [try(var.ecosystem.name, null), try(var.network.name, null)]
   lifecycle {
     ignore_changes = [input]
@@ -195,7 +200,8 @@ locals {
   # JSON-encoded profile values, keyed by config type.
   catalog_profile_values = try(data.kaleido_platform_catalog_web3ecosystem_defaults.chain[0].config_profiles, {})
   chain_profile_values = var.track_chain_defaults ? local.catalog_profile_values : {
-    for t, d in terraform_data.chain_default : t => d.output
+    for t, d in terraform_data.chain_default : t => coalesce(d.output, lookup(local.catalog_profile_values, t, null))
+    if d.output != null || lookup(local.catalog_profile_values, t, null) != null
   }
 
   # Each profile's value is the caller's merged into the chain default: settings the caller leaves out,
