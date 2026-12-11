@@ -72,19 +72,47 @@ locals {
     for t, v in { "evm.prioritization" = var.prioritization } : t => v if v != null
   }
 
-  profile_values = merge({
-    "evm.confirmations"            = var.confirmations
-    "evm.gasEstimation"            = var.gas_estimation
-    "evm.gasPricing"               = var.gas_pricing
-    "evm.nonceAssignment"          = var.nonce_assignment
-    "evm.submission"               = var.submission
-    "evm.transactionSerialization" = var.transaction_serialization
-    "evm.blockEventsConfig"        = var.block_events
-    "evm.transactionEventsConfig"  = var.transaction_events
-    "evm.contractEventListener"    = var.contract_event_listener
+  # Config types with a single profile.
+  single_profile_values = merge({
+    "evm.confirmations"           = var.confirmations
+    "evm.nonceAssignment"         = var.nonce_assignment
+    "evm.blockEventsConfig"       = var.block_events
+    "evm.transactionEventsConfig" = var.transaction_events
+    "evm.contractEventListener"   = var.contract_event_listener
   }, local.optional_profile_values)
 
-  # The submission flow's config types, each bound to the profile of the same type above.
+  # Config types that can have several profiles, one of which a transaction can select by name.
+  selectable_config_types = ["evm.gasEstimation", "evm.gasPricing", "evm.submission", "evm.transactionSerialization"]
+  selectable_profile_values = {
+    "evm.gasEstimation"            = var.gas_estimation
+    "evm.gasPricing"               = var.gas_pricing
+    "evm.submission"               = var.submission
+    "evm.transactionSerialization" = var.transaction_serialization
+  }
+  selectable_profile_names = { for t, profiles in local.selectable_profile_values : t => keys(profiles) }
+
+  # Every profile the module deploys, with its value as JSON (null where nothing is set). A config
+  # type's default profile is keyed and named by the config type; the other profiles of a selectable
+  # type are keyed "<config type>/<name>" and named as the caller wrote them.
+  profile_specs = merge(
+    { for t, v in local.single_profile_values : t => { type = t, name = t, json = jsonencode(v) } },
+    { for t, profiles in local.selectable_profile_values : t => { type = t, name = t, json = jsonencode(lookup(profiles, "default", null)) } },
+    merge([
+      for t, profiles in local.selectable_profile_values : {
+        for n, v in profiles : "${t}/${n}" => { type = t, name = n, json = jsonencode(v) } if n != "default"
+      }
+    ]...),
+  )
+
+  # Profile names are unique per connector service, across config types: names given to more than
+  # one selectable type, or that are a config type's name (used by the default profiles).
+  duplicate_profile_names = distinct(concat(
+    [for n in flatten(values(local.selectable_profile_names)) : n if n != "default" && length([for names in values(local.selectable_profile_names) : 1 if contains(names, n)]) > 1],
+    [for n in flatten(values(local.selectable_profile_names)) : n if contains(local.config_types, n)],
+  ))
+
+  # The submission flow's config types. Each binds the profile submission_config_profiles names,
+  # or its default profile.
   submission_config_types = concat([
     "evm.confirmations",
     "evm.gasEstimation",
@@ -93,6 +121,16 @@ locals {
     "evm.submission",
     "evm.transactionSerialization",
   ], keys(local.optional_profile_values))
+  # Every config type the submission flow declares, including optional ones that are not set.
+  submission_flow_config_types = [
+    "evm.confirmations", "evm.gasEstimation", "evm.gasPricing", "evm.nonceAssignment",
+    "evm.prioritization", "evm.submission", "evm.transactionSerialization",
+  ]
+  submission_bound_profile = {
+    for t in local.submission_config_types : t => (
+      try(var.submission_config_profiles[t].profile, "default") == "default" ? t : "${t}/${var.submission_config_profiles[t].profile}"
+    )
+  }
 }
 
 resource "kaleido_platform_connector_config_type" "this" {
@@ -134,17 +172,17 @@ locals {
   # Each profile's value is the caller's merged into the chain default: settings the caller leaves out,
   # or null, keep the chain's value. The merge is also made against the catalog's current defaults, to
   # tell when a held default that has since changed would change a deployed profile.
-  caller_profile_json = { for t, v in local.profile_values : t => v == null ? "null" : jsonencode(v) }
+  # Every profile of a config type is merged into that type's chain default.
   profile_value_json = {
-    for t, j in local.caller_profile_json : t => provider::kaleido::merge_json(lookup(local.chain_profile_values, t, "{}"), j)
+    for k, p in local.profile_specs : k => provider::kaleido::merge_json(lookup(local.chain_profile_values, p.type, "{}"), p.json)
   }
   current_profile_value_json = {
-    for t, j in local.caller_profile_json : t => provider::kaleido::merge_json(lookup(local.catalog_profile_values, t, "{}"), j)
+    for k, p in local.profile_specs : k => provider::kaleido::merge_json(lookup(local.catalog_profile_values, p.type, "{}"), p.json)
   }
 
   # Profiles whose value would change if the catalog's current defaults were taken.
   stale_chain_defaults = sort([
-    for t, j in local.profile_value_json : t if local.current_profile_value_json[t] != j
+    for k, j in local.profile_value_json : local.profile_specs[k].name if local.current_profile_value_json[k] != j
   ])
 }
 
@@ -155,14 +193,14 @@ check "chain_defaults_current" {
   }
 }
 
-# ─── Config profiles (one per type) ───────────────────────────────────────────
+# ─── Config profiles ──────────────────────────────────────────────────────────
 
 resource "kaleido_platform_connector_config_profile" "this" {
-  for_each    = local.profile_values
+  for_each    = local.profile_specs
   environment = var.environment_id
   service     = kaleido_platform_service.this.id
-  name        = each.key
-  config_type = each.key
+  name        = each.value.name
+  config_type = each.value.type
   value_json  = local.profile_value_json[each.key]
   depends_on  = [kaleido_platform_connector_config_type.this]
 }
@@ -226,9 +264,19 @@ resource "kaleido_platform_connector_flow" "submission" {
   version     = local.flow_version["submission"]
   # Bound by ID, not name: the connector resolves a profile once, at deploy or upgrade, so a profile
   # replaced under the same name would leave the flow on the deleted one with no diff in the plan.
+  # A jsonata expression selects a profile by name per transaction, falling back to the bound one
+  # when it returns null.
   config_profiles = {
     for t in local.submission_config_types : t => {
-      profile_id = kaleido_platform_connector_config_profile.this[t].id
+      profile_id = kaleido_platform_connector_config_profile.this[local.submission_bound_profile[t]].id
+      jsonata    = try(var.submission_config_profiles[t].jsonata, null)
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = length(local.duplicate_profile_names) == 0
+      error_message = "Config profile names are unique per connector, across config types, and cannot be a config type's name. Rename: ${join(", ", local.duplicate_profile_names)}."
     }
   }
 }

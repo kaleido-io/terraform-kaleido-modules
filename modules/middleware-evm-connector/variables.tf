@@ -139,15 +139,15 @@ variable "confirmations" {
 }
 
 variable "gas_estimation" {
-  type = object({
+  type = map(object({
     scaleFactor = optional(number, 1.0)
-  })
-  default     = null
-  description = "evm.gasEstimation"
+  }))
+  default     = {}
+  description = "evm.gasEstimation profiles by name. The one named default is the connector's default profile, bound to the submission flow unless submission_config_profiles binds another; the others can be bound instead, or selected per transaction. Each is deep merged into the chain's default for the type."
 }
 
 variable "gas_pricing" {
-  type = object({
+  type = map(object({
     format = optional(object({
       name                 = optional(string)
       enableLegacyFallback = optional(bool)
@@ -203,9 +203,9 @@ variable "gas_pricing" {
       maxPriorityFeePerGas = optional(string)
       gasPrice             = optional(string)
     }))
-  })
-  default     = null
-  description = "evm.gasPricing — format (eip1559|legacy), source (tagged union: fixedGasPrice | gasOracleAPI | rpcEndpoint), auto-increment, and caps."
+  }))
+  default     = {}
+  description = "evm.gasPricing profiles by name. The one named default is the connector's default profile, bound to the submission flow unless submission_config_profiles binds another; the others can be bound instead, or selected per transaction. Each is deep merged into the chain's default for the type. Settings: format (eip1559|legacy), source (tagged union: fixedGasPrice | gasOracleAPI | rpcEndpoint), auto-increment, and caps."
 }
 
 variable "nonce_assignment" {
@@ -217,27 +217,27 @@ variable "nonce_assignment" {
 }
 
 variable "submission" {
-  type = object({
+  type = map(object({
     # Keys are submission-error categories (gas_limit_error, gas_price_error, signature_error, …)
     # — the schema is open, so users may add their own categories.
     errorTypeMatchers = optional(map(object({
       containsIgnoreCase = optional(list(string))
       minInterval        = optional(string)
     })))
-  })
-  default     = null
-  description = "evm.submission — error-type matchers keyed by submission error category."
+  }))
+  default     = {}
+  description = "evm.submission profiles by name. The one named default is the connector's default profile, bound to the submission flow unless submission_config_profiles binds another; the others can be bound instead, or selected per transaction. Each is deep merged into the chain's default for the type. Settings: errorTypeMatchers, keyed by submission error category."
 }
 
 variable "transaction_serialization" {
-  type = object({
+  type = map(object({
     format = optional(string)
-  })
-  default     = null
-  description = "evm.transactionSerialization — format is auto (derive from the gas price fields, the default) or original (pre-EIP-155 legacy, without the chain ID in the signed payload)."
+  }))
+  default     = {}
+  description = "evm.transactionSerialization profiles by name. The one named default is the connector's default profile, bound to the submission flow unless submission_config_profiles binds another; the others can be bound instead, or selected per transaction. Each is deep merged into the chain's default for the type. Settings: format, auto (derive from the gas price fields, the default) or original (pre-EIP-155 legacy, without the chain ID in the signed payload)."
   validation {
-    condition     = contains(["auto", "original"], coalesce(try(var.transaction_serialization.format, null), "auto"))
-    error_message = "transaction_serialization.format must be auto or original."
+    condition     = alltrue([for p in values(var.transaction_serialization) : contains(["auto", "original"], coalesce(p.format, "auto"))])
+    error_message = "transaction_serialization format must be auto or original."
   }
 }
 
@@ -266,6 +266,30 @@ variable "prioritization" {
   validation {
     condition     = var.prioritization == null || coalesce(local.submission_pin, 202600090000) >= 202600090000
     error_message = "prioritization needs the submission flow at version 2026.09.0 or later; flow_versions pins it earlier."
+  }
+}
+
+variable "submission_config_profiles" {
+  type = map(object({
+    profile = optional(string, "default")
+    jsonata = optional(string)
+  }))
+  default     = {}
+  description = "How the submission flow uses its config profiles, keyed by config type. profile names the profile bound to the flow (default: the type's default profile), and is the fallback when jsonata returns null. jsonata, allowed only on evm.gasEstimation, evm.gasPricing, evm.submission and evm.transactionSerialization, is evaluated per transaction and returns the name of the profile to use."
+  validation {
+    condition     = alltrue([for t in keys(var.submission_config_profiles) : contains(local.submission_flow_config_types, t)])
+    error_message = "submission_config_profiles keys must be config types of the submission flow: ${join(", ", local.submission_flow_config_types)}."
+  }
+  validation {
+    condition     = alltrue([for t, b in var.submission_config_profiles : b.jsonata == null || contains(local.selectable_config_types, t)])
+    error_message = "jsonata is only supported on ${join(", ", local.selectable_config_types)}: the others are used for all in-flight transactions together, by the transaction monitor, so cannot vary per transaction."
+  }
+  validation {
+    condition = alltrue([
+      for t, b in var.submission_config_profiles :
+      b.profile == "default" ? (t != "evm.prioritization" || var.prioritization != null) : contains(lookup(local.selectable_profile_names, t, []), b.profile)
+    ])
+    error_message = "Each submission_config_profiles profile must be default, or the name of a profile defined for that config type (and evm.prioritization needs prioritization set)."
   }
 }
 

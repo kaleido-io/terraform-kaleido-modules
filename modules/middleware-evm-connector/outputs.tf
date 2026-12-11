@@ -74,14 +74,16 @@ output "stream_factories" {
   description = "IDs of the deployed connector stream factories."
 }
 
+# Duplicate profile names are skipped here so that the submission flow's precondition, which names
+# them, is the error reported rather than a duplicate key.
 output "config_profiles" {
-  value       = { for k, v in kaleido_platform_connector_config_profile.this : k => v.id }
-  description = "Map of config-type name to deployed config profile ID."
+  value       = { for k, v in kaleido_platform_connector_config_profile.this : v.name => v.id if !contains(local.duplicate_profile_names, v.name) }
+  description = "Map of config profile name to its ID. A config type's default profile is named after the type (evm.gasPricing); other profiles have the names they were given."
 }
 
 output "config_profile_values" {
-  value       = local.profile_value_json
-  description = "Map of config-type name to the JSON value of its deployed config profile - the caller's value merged into the chain default from the platform catalog, or {} (the connector's defaults) where neither sets anything."
+  value       = { for k, j in local.profile_value_json : local.profile_specs[k].name => j if !contains(local.duplicate_profile_names, local.profile_specs[k].name) }
+  description = "Map of config profile name to the JSON value of its deployed config profile - the caller's value merged into the chain default from the platform catalog, or {} (the connector's defaults) where neither sets anything."
 }
 
 output "chain_defaults" {

@@ -30,20 +30,76 @@ variables.
 | `flow_versions` | `{}` | Template version per connector flow: a version to pin, `"latest"` to track, or omit to hold (see [Connector flow versions](#connector-flow-versions)) |
 | `track_chain_defaults` | `false` | Follow the platform catalog's chain defaults as they change, rather than holding them from the first deploy (see [Chain defaults](#chain-defaults)) |
 | `confirmations` | `null` | `evm.confirmations` — confirmation count, resubmission policy, and receipt serialization |
-| `gas_estimation` | `null` | `evm.gasEstimation` — gas estimate scale factor |
-| `gas_pricing` | `null` | `evm.gasPricing` — fee format, source, auto-increment, and caps |
+| `gas_estimation` | `{}` | `evm.gasEstimation` profiles by name (see [Config profiles](#config-profiles)) — gas estimate scale factor |
+| `gas_pricing` | `{}` | `evm.gasPricing` profiles by name — fee format, source, auto-increment, and caps |
 | `nonce_assignment` | `null` | `evm.nonceAssignment` |
 | `prioritization` | `null` | `evm.prioritization` — nonce assignment order: `fifo` or `tiered`. Omitted, no profile is created or bound and nonces are assigned in arrival order |
-| `submission` | `null` | `evm.submission` — error-type matchers for submission retries |
-| `transaction_serialization` | `null` | `evm.transactionSerialization` — `format`: `auto` or `original` |
+| `submission` | `{}` | `evm.submission` profiles by name — error-type matchers for submission retries |
+| `transaction_serialization` | `{}` | `evm.transactionSerialization` profiles by name — `format`: `auto` or `original` |
+| `submission_config_profiles` | `{}` | Which profile the submission flow binds for each config type, and an optional `jsonata` selector per transaction (see [Config profiles](#config-profiles)) |
 | `block_events` | `null` | `evm.blockEventsConfig` — latest-block poller debounce timings |
 | `transaction_events` | `null` | `evm.transactionEventsConfig` — block-walking event stream tuning |
 | `contract_event_listener` | `null` | `evm.contractEventListener` — contract address + event ABI listener |
 
+## Config profiles
+
+A config profile holds the settings for one config type, such as gas pricing. Most config types have a
+single profile, set by a variable holding its settings (`confirmations`, `nonce_assignment`, …). Four
+can have several, and let a transaction choose between them: `gas_estimation`, `gas_pricing`,
+`submission` and `transaction_serialization`. Each of these is a map of profiles by name, and the one
+named `default` is the connector's default profile:
+
+```hcl
+  gas_pricing = {
+    default = { source = { rpcEndpoint = { ethFeeHistory = { priorityFeePercentile = 60 } } } }
+    fast    = { source = { fixedGasPrice = { enabled = true, gasPrice = "60000000000" } } }
+    slow    = { source = { fixedGasPrice = { enabled = true, gasPrice = "5000000000" } } }
+  }
+```
+
+The default profile always exists, named after its config type (`evm.gasPricing`); it takes the chain
+or connector defaults when the map has no `default`. The other profiles have the names you give them.
+Profile names are unique per connector, across config types.
+
+`submission_config_profiles` sets how the submission flow uses them, by config type. A config type
+it leaves out binds its default profile.
+
+Always use a profile other than the default:
+
+```hcl
+  submission_config_profiles = {
+    "evm.gasPricing" = { profile = "fast" }
+  }
+```
+
+Or choose one per transaction, falling back to a bound profile:
+
+```hcl
+  submission_config_profiles = {
+    "evm.gasPricing" = {
+      profile = "default"
+      jsonata = "state.input.options.gasPricing.configProfileName"
+    }
+  }
+```
+
+`profile` is bound to the flow, and defaults to `default`. `jsonata` is optional; when set it runs for
+each transaction and returns the name of the profile to use. It is evaluated against the transaction's
+flow `state` (including its `input`) and the `transaction`. What it selects on is up to you: the example
+reads a name the submitter passes in the transaction's options.
+
+| The expression returns | Profile used |
+|---|---|
+| A profile name | That profile, which must be of the same config type |
+| `null` or `""` | The bound `profile` |
+| A name that does not exist | None: the transaction fails |
+
+`jsonata` is supported on the four config types above. The others are used by the transaction monitor
+for all in-flight transactions together, so cannot vary per transaction.
+
 ## Chain defaults
 
-Each config profile variable (`confirmations`, `gas_pricing`, …) is the value of the connector's
-default profile for that config type. A variable left `null` takes the **chain's default** from the
+Every config profile's settings are merged into the **chain's default** for its config type, from the
 platform catalog, for the `ecosystem` and `network` — the same values the console applies when it
 configures a connector, for example 12 confirmations with resubmission on for Ethereum mainnet. Where
 the catalog has no value for a type, or no `ecosystem` is set, the connector's own defaults apply.
@@ -176,8 +232,8 @@ Drop-in `*.tfvars` files under `examples/`:
 | `standard_api_id` | ID of the deployed EVM standard API |
 | `utilities_api_id` | ID of the deployed EVM `utilities` standard API; `null` unless `deploy_utilities_api` is set |
 | `stream_factories` | Map of deployed stream factory IDs (`block_events`, `transaction_events`) |
-| `config_profiles` | Map of config-type name to deployed config profile ID |
-| `config_profile_values` | Map of config-type name to its deployed profile's JSON value |
+| `config_profiles` | Map of config profile name to ID |
+| `config_profile_values` | Map of config profile name to its deployed JSON value |
 | `chain_defaults` | Map of config-type name to the catalog's default value (JSON) in use: held, or current when `track_chain_defaults` is set |
 
 The flow IDs exist because workflow **subflow bindings take an ID, not a name**

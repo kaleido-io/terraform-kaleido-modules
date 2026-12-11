@@ -8,11 +8,13 @@ evm_gateway_service_id = "s:REPLACE_ME"
 confirmations = { count = 0 }
 
 gas_pricing = {
-  source = {
-    fixedGasPrice = {
-      enabled              = true
-      maxPriorityFeePerGas = "0x0"
-      maxFeePerGas         = "0x0"
+  default = {
+    source = {
+      fixedGasPrice = {
+        enabled              = true
+        maxPriorityFeePerGas = "0x0"
+        maxFeePerGas         = "0x0"
+      }
     }
   }
 }
